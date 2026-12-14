@@ -74,6 +74,14 @@ stages:
               summaryFileLocation: $(Build.SourcesDirectory)/output/coverage/lcov.info
               pathToSources: $(Build.SourcesDirectory)
               failIfCoverageEmpty: true
+          - script: npm run test:mutation
+            displayName: Mutation test directory rules
+          - task: PublishPipelineArtifact@1
+            displayName: Publish mutation reports
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: output/mutation
+              artifact: directory-mutation
           - script: npm run release:prepare
             displayName: Validate and package allowlisted release candidate
           - task: PublishPipelineArtifact@1

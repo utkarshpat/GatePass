@@ -61,7 +61,8 @@ function normalizeEmployee(input: unknown): Employee {
     requireCondition(projectCodes.includes(projectCode) && locationCodes.includes(locationCode), 'Assignment outside employee scope.');
     return { projectCode, locationCode };
   });
-  requireCondition(new Set(projectLocations.map(pair => pair.projectCode + ':' + pair.locationCode)).size === projectLocations.length, 'Duplicate employee project location.');
+  const assignments = projectLocations.map(pair => JSON.stringify([pair.projectCode, pair.locationCode]));
+  requireCondition(new Set(assignments).size === projectLocations.length, 'Duplicate employee project location.');
   return { employeeId: text(row.employeeId, 64, 'employeeId'), displayName: text(row.displayName, 200, 'displayName'), officialEmail,
     managerEmployeeId: row.managerEmployeeId === null ? null : text(row.managerEmployeeId, 64, 'managerEmployeeId'),
     isActive: boolean(row.isActive), projectCodes, locationCodes, primaryOfficeLocationCode, projectLocations };
@@ -84,34 +85,40 @@ export function normalizeDirectorySnapshot(input: unknown): DirectorySnapshot {
   requireCondition(projectMap.size === projects.length, 'Duplicate directory project.');
   const employees: Employee[] = list(data.employees).map(normalizeEmployee);
   requireCondition(employees.every(employee => employee.projectCodes.every(code => projectMap.has(code))), 'Unknown employee project.');
-  requireCondition(employees.every(employee => employee.projectLocations.every(pair => projectMap.get(pair.projectCode)?.locationCodes.includes(pair.locationCode))), 'Employee assignment outside project offices.');
+  // Assignment codes belong to the employee's project list, checked above.
+  requireCondition(employees.every(employee => employee.projectLocations.every(pair => projectMap.get(pair.projectCode)!.locationCodes.includes(pair.locationCode))), 'Employee assignment outside project offices.');
   const employeeMap = new Map(employees.map(employee => [employee.employeeId, employee]));
   requireCondition(employeeMap.size === employees.length, 'Duplicate directory employee.');
-  const visited = new Set<string>();
+  // Reaching a prior traversal is safe. Revisiting this traversal means a cycle.
+  const firstTraversal = new Map<string, string>();
   for (const employee of employees) {
-    const path = new Set<string>();
-    let current: Employee | undefined = employee;
-    while (current && !visited.has(current.employeeId)) {
-      requireCondition(!path.has(current.employeeId), 'Cyclic manager relationship.');
-      path.add(current.employeeId);
-      const manager: string | null = current.managerEmployeeId;
-      requireCondition(manager === null || employeeMap.has(manager), 'Unknown manager reference.');
-      current = manager === null ? undefined : employeeMap.get(manager);
+    let id: string | null = employee.employeeId;
+    while (id !== null) {
+      const previous = firstTraversal.get(id);
+      if (previous !== undefined) {
+        requireCondition(previous !== employee.employeeId, 'Cyclic manager relationship.');
+        break;
+      }
+      const current = employeeMap.get(id);
+      if (!current) throw new DirectoryContractError('Unknown manager reference.');
+      firstTraversal.set(id, employee.employeeId);
+      id = current.managerEmployeeId;
     }
-    for (const id of path) visited.add(id);
   }
   return { schemaVersion: 1, employees, projects };
 }
 
 function requireMockMode(): void {
-  requireCondition(['development', 'test'].includes(process.env.NODE_ENV ?? '') && process.env.GATEPASS_DIRECTORY_MODE === 'mock', 'Mock directory requires explicit development/test mode.');
+  const mode = process.env.NODE_ENV;
+  requireCondition((mode === 'development' || mode === 'test') && process.env.GATEPASS_DIRECTORY_MODE === 'mock', 'Mock directory requires explicit development/test mode.');
 }
 
 export class MockDirectorySource implements DirectorySource {
   constructor() { requireMockMode(); }
   async readSnapshot(): Promise<unknown> {
     requireMockMode();
-    return JSON.parse(await readFile(new URL('../../../database/development/directory-fixtures.json', import.meta.url), 'utf8'));
+    const fixture = await readFile(new URL('../../../database/development/directory-fixtures.json', import.meta.url));
+    return JSON.parse(fixture.toString());
   }
   async getEmployee(employeeId: string): Promise<unknown | null> {
     return normalizeDirectorySnapshot(await this.readSnapshot()).employees.find(employee => employee.employeeId === employeeId) ?? null;

@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": ["src/integrations/directory/DirectoryGateway.ts"],
+  "testRunner": "command",
+  "commandRunner": { "command": "node --test tests/directory.test.ts" },
+  "coverageAnalysis": "off",
+  "ignorePatterns": ["**/*", "!src/integrations/directory/DirectoryGateway.ts", "!tests/directory.test.ts", "!database/development/directory-fixtures.json", "!package.json"],
+  "concurrency": 4,
+  "reporters": ["clear-text", "html", "json"],
+  "htmlReporter": { "fileName": "output/mutation/index.html" },
+  "jsonReporter": { "fileName": "output/mutation/mutation.json" },
+  "thresholds": { "high": 100, "low": 90, "break": 100 }
+}
